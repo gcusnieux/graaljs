@@ -47,6 +47,7 @@ import java.util.Map;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -428,7 +429,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     JSDynamicObject propDesc = fromPropertyDescriptorNode.execute(desc, getContext());
                     Properties.putWithFlags(putPropDescNode, retObj, key, propDesc, JSAttributes.configurableEnumerableWritable());
                 }
+                TruffleSafepoint.poll(this);
             }
+            reportLoopCount(this, size);
             return retObj;
         }
 
@@ -1025,7 +1028,8 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                         @Cached("create(false)") JSGetOwnPropertyNode getOwnProperty,
                         @Cached ListSizeNode listSize,
                         @Cached ListGetNode listGet,
-                        @Cached JSClassProfile classProfile) {
+                        @Cached JSClassProfile classProfile,
+                        @Bind Node node) {
             List<Object> ownPropertyKeys = JSObject.ownPropertyKeys(from, classProfile);
             int size = listSize.execute(ownPropertyKeys);
             for (int i = 0; i < size; i++) {
@@ -1036,7 +1040,9 @@ public final class ObjectFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum
                     Object propValue = read.executeWithTargetAndIndex(from, nextKey);
                     write.executeWithTargetAndIndexAndValue(to, nextKey, propValue);
                 }
+                TruffleSafepoint.poll(node);
             }
+            reportLoopCount(node, size);
         }
 
         @InliningCutoff
