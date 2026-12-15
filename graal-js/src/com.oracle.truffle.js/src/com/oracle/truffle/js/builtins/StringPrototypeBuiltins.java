@@ -1207,6 +1207,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         @Child protected JSFunctionCallNode functionReplaceCallNode;
         protected final ConditionProfile functionalReplaceProfile = ConditionProfile.create();
         protected final ConditionProfile replaceNecessaryProfile = ConditionProfile.create();
+        protected final BranchProfile stringLengthErrorBranch = BranchProfile.create();
 
         @Child protected TruffleStringBuilder.ToStringNode builderToStringNode = TruffleStringBuilder.ToStringNode.create();
         @Child protected TruffleStringBuilder.AppendStringNode appendStringNode = TruffleStringBuilder.AppendStringNode.create();
@@ -1286,15 +1287,25 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
         }
 
         void append(TruffleStringBuilderUTF16 sb, TruffleString s) {
+            checkStringLength(sb, Strings.length(s));
             Strings.builderAppend(appendStringNode, sb, s);
         }
 
         void append(TruffleStringBuilderUTF16 sb, TruffleString s, int fromIndex, int toIndex) {
+            checkStringLength(sb, toIndex - fromIndex);
             Strings.builderAppend(appendSubStringNode, sb, s, fromIndex, toIndex);
         }
 
         void appendLen(TruffleStringBuilderUTF16 sb, TruffleString s, int fromIndex, int length) {
+            checkStringLength(sb, length);
             Strings.builderAppendLen(appendSubStringNode, sb, s, fromIndex, length);
+        }
+
+        private void checkStringLength(TruffleStringBuilderUTF16 sb, int appendLength) {
+            if (Strings.builderLength(sb) + appendLength > getContext().getStringLengthLimit()) {
+                stringLengthErrorBranch.enter();
+                throw Errors.createRangeErrorInvalidStringLength(this);
+            }
         }
 
         TruffleString builderToString(TruffleStringBuilderUTF16 sb) {
@@ -1448,7 +1459,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             TruffleString thisStr = toString(thisObj);
             if (isSearchValueEmpty.profile(node, Strings.isEmpty(searchValue))) {
                 int len = Strings.length(thisStr);
-                var sb = Strings.builderCreate((len + 1) * Strings.length(replaceValue) + len);
+                long estimatedLength = (long) (len + 1) * Strings.length(replaceValue) + len;
+                var sb = Strings.builderCreate((int) Math.min(estimatedLength, getContext().getStringLengthLimit()));
                 appendSubstitution(sb, thisStr, replaceValue, searchValue, 0, this, node, dollarProfile);
                 for (int i = 0; i < len; i++) {
                     appendLen(sb, thisStr, i, 1);
